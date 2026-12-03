@@ -31,6 +31,12 @@ public class MostradorRefacciones {
     private int totalPedidosGenerados = 0;
     private int totalRefaccionesEntregadas = 0;
 
+    // Contadores encapsulados de hilos esperando en cada Condition para visibilidad en tiempo real
+    private int mecanicosEsperandoEspacio = 0;
+    private int almacenistasEsperandoPedido = 0;
+    private int almacenistasEsperandoBandeja = 0;
+    private int mecanicosEsperandoEntrega = 0;
+
     public MostradorRefacciones(int capacidad) {
         if (capacidad < 1) {
             throw new IllegalArgumentException("La capacidad del mostrador debe ser al menos 1.");
@@ -47,7 +53,12 @@ public class MostradorRefacciones {
         lock.lockInterruptibly();
         try {
             while (colaPedidos.size() >= capacidad && activo) {
-                pedidosNoLleno.await();
+                mecanicosEsperandoEspacio++;
+                try {
+                    pedidosNoLleno.await();
+                } finally {
+                    mecanicosEsperandoEspacio--;
+                }
             }
             if (!activo) {
                 throw new InterruptedException("Mostrador cerrado al depositar pedido.");
@@ -71,7 +82,12 @@ public class MostradorRefacciones {
         lock.lockInterruptibly();
         try {
             while (colaPedidos.isEmpty() && activo) {
-                pedidosNoVacio.await();
+                almacenistasEsperandoPedido++;
+                try {
+                    pedidosNoVacio.await();
+                } finally {
+                    almacenistasEsperandoPedido--;
+                }
             }
             if (colaPedidos.isEmpty()) {
                 return null;
@@ -93,7 +109,12 @@ public class MostradorRefacciones {
         lock.lockInterruptibly();
         try {
             while (bandejaEntregas.size() >= capacidad && activo) {
-                entregasNoLleno.await();
+                almacenistasEsperandoBandeja++;
+                try {
+                    entregasNoLleno.await();
+                } finally {
+                    almacenistasEsperandoBandeja--;
+                }
             }
             if (!activo) {
                 throw new InterruptedException("Mostrador cerrado al colocar entrega.");
@@ -123,7 +144,12 @@ public class MostradorRefacciones {
         lock.lockInterruptibly();
         try {
             while (!bandejaEntregas.containsKey(idPedido) && activo) {
-                entregaDisponible.await();
+                mecanicosEsperandoEntrega++;
+                try {
+                    entregaDisponible.await();
+                } finally {
+                    mecanicosEsperandoEntrega--;
+                }
             }
             RefaccionLista entrega = bandejaEntregas.remove(idPedido);
             if (entrega == null) {
@@ -157,7 +183,11 @@ public class MostradorRefacciones {
             List<PedidoRefaccion> pedidosPendientes,
             List<RefaccionLista> entregasListas,
             int totalPedidosGenerados,
-            int totalRefaccionesEntregadas
+            int totalRefaccionesEntregadas,
+            int mecanicosEsperandoEspacio,
+            int almacenistasEsperandoPedido,
+            int almacenistasEsperandoBandeja,
+            int mecanicosEsperandoEntrega
     ) {}
 
     public EstadoMostrador obtenerEstadoInmutable() {
@@ -168,7 +198,11 @@ public class MostradorRefacciones {
                     List.copyOf(colaPedidos),
                     List.copyOf(bandejaEntregas.values()),
                     totalPedidosGenerados,
-                    totalRefaccionesEntregadas
+                    totalRefaccionesEntregadas,
+                    mecanicosEsperandoEspacio,
+                    almacenistasEsperandoPedido,
+                    almacenistasEsperandoBandeja,
+                    mecanicosEsperandoEntrega
             );
         } finally {
             lock.unlock();

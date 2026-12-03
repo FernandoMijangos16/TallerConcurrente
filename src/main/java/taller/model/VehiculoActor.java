@@ -41,7 +41,7 @@ public class VehiculoActor implements Runnable {
         );
 
         try {
-            reloj.dormirEscalable(120L);
+            reloj.dormirEscalable(140L);
             simulador.actualizarEstadoVehiculo(idVehiculo, EstadoVehiculo.ESPERANDO_BAHIA, -1, -1, fallaRequerida);
 
             long inicioEsperaBahiaMs = reloj.tiempoEfectivoMs();
@@ -61,8 +61,9 @@ public class VehiculoActor implements Runnable {
                 simulador.publicarEvento(
                         TipoEvento.SEMAFORO_BAHIA,
                         "Vehículo #" + idVehiculo,
-                        String.format("Ocupó Bahía #%d (permisos libres: %d/%d)",
+                        String.format("Ocupó Bahía #%d [%s] (permisos libres: %d/%d)",
                                 indiceBahia + 1,
+                                fallaRequerida.getNombreCorto(),
                                 zonaBahias.getPermisosDisponibles(),
                                 zonaBahias.getCapacidad())
                 );
@@ -72,6 +73,7 @@ public class VehiculoActor implements Runnable {
 
                 // Espera pasiva en el monitor OrdenServicio hasta que el mecánico concluya
                 orden.esperarConclusion();
+                reloj.esperarPuntoSeguro();
                 reloj.dormirEscalable(90L);
             } finally {
                 // Garantía estricta: el permiso del Semaphore SIEMPRE se libera en finally

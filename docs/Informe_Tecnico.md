@@ -260,17 +260,17 @@ Se ejecutaron tres configuraciones contrastantes a factor de escala constante (`
 | Métrica medida | Config. 1: **Balanceado** (`3 bahías, 3 mec, 2 alm, cap=3, 12 veh`) | Config. 2: **Cuello en Bahías** (`2 bahías, 4 mec, 3 alm, cap=4, 16 veh`) | Config. 3: **Cuello en Mostrador** (`4 bahías, 4 mec, 1 alm, cap=2, 16 veh`) |
 | :--- | :---: | :---: | :---: |
 | **Vehículos atendidos** | `12 / 12` | `16 / 16` | `16 / 16` |
-| **Espera prom. por bahía** | `40.0 ms` (máx `91 ms`) | **`596.9 ms`** (máx `1202 ms`) | `592.9 ms` (máx `1526 ms`) |
-| **Espera prom. por refacción** | `110.2 ms` | `91.6 ms` | **`581.3 ms`** |
-| **Estancia prom. total** | `332.1 ms` | `899.0 ms` | `1324.6 ms` |
-| **Ocupación de bahías (`Semaphore`)** | `84.9 %` | **`97.0 %`** | `87.4 %` |
-| **Ocupación de mecánicos** | `80.1 %` | `45.9 %` | `85.6 %` |
-| **Ocupación de almacenistas** | `54.4 %` | `22.5 %` | **`95.7 %`** |
+| **Espera prom. por bahía** | `47.2 ms` (máx `107 ms`) | **`612.7 ms`** (máx `1233 ms`) | `487.1 ms` (máx `1250 ms`) |
+| **Espera prom. por refacción** | `111.3 ms` | `92.7 ms` | **`490.5 ms`** |
+| **Estancia prom. total** | `343.8 ms` | `922.1 ms` | `1138.3 ms` |
+| **Ocupación de bahías (`Semaphore`)** | `84.4 %` | **`96.9 %`** | `87.0 %` |
+| **Ocupación de mecánicos** | `79.8 %` | `45.9 %` | `84.9 %` |
+| **Ocupación de almacenistas** | `50.6 %` | `20.5 %` | **`94.4 %`** |
 
 ### Análisis de resultados
-- **Configuración 1 (Balanceada):** la tasa de servicio de bahías y almacén absorbe el flujo de llegadas con esperas mínimas (`40 ms` en fila de bahía) y alta utilización productiva (`84.9 %` en bahías y `80.1 %` en mecánicos).
-- **Configuración 2 (Cuello en Bahías — `Semaphore`):** al reducir los permisos del `Semaphore` a `2` teniendo `4` mecánicos, las bahías operan prácticamente al límite (`97.0 %`), la fila exterior eleva la espera casi **15 veces** (`596.9 ms`) y al menos `2` mecánicos permanecen siempre durmiendo en `DespachoTaller` (`45.9 %` de uso), comprobando que la capacidad física de bahías limita el paralelismo efectivo.
-- **Configuración 3 (Cuello en Mostrador/Almacén — `Monitor`):** con `4` bahías y `4` mecánicos pero solo `1` almacenista y buffer de `2`, el almacenista se satura al **`95.7 %`**, quintuplicando la espera de refacciones (`581.3 ms`). Al tardar más cada reparación, los vehículos retienen más tiempo su permiso de bahía y propagan contrapresión (*backpressure*) hacia la fila de entrada.
+- **Configuración 1 (Balanceada):** la tasa de servicio de bahías y almacén absorbe el flujo de llegadas con esperas mínimas (`47.2 ms` en fila de bahía) y alta utilización productiva (`84.4 %` en bahías y `79.8 %` en mecánicos).
+- **Configuración 2 (Cuello en Bahías — `Semaphore`):** al reducir los permisos del `Semaphore` a `2` teniendo `4` mecánicos, las bahías operan prácticamente al límite (`96.9 %`), la fila exterior eleva la espera casi **13 veces** (`612.7 ms`) y al menos `2` mecánicos permanecen siempre durmiendo en `DespachoTaller` (`45.9 %` de uso), comprobando que la capacidad física de bahías limita el paralelismo efectivo.
+- **Configuración 3 (Cuello en Mostrador/Almacén — `Monitor`):** con `4` bahías y `4` mecánicos pero solo `1` almacenista y buffer de `2`, el almacenista se satura al **`94.4 %`**, cuadruplicando la espera de refacciones (`490.5 ms`). Al tardar más cada reparación, los vehículos retienen más tiempo su permiso de bahía y propagan contrapresión (*backpressure*) hacia la fila de entrada.
 
 > **Espacio para capturas de pantalla en la entrega final:**
 > 1. Ejecutar `./gradlew run`, seleccionar el perfil **Cuello en Bahías**, iniciar y tomar captura mostrando la fila de vehículos y las 2 bahías ocupadas.

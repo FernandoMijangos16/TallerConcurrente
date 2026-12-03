@@ -1,5 +1,6 @@
 package taller.viewmodel;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
@@ -63,10 +64,12 @@ public class SimuladorViewModel implements SimulacionListener {
     private final ObjectProperty<EstadoSimulacion> estadoSimulacion =
             new SimpleObjectProperty<>(EstadoSimulacion.CONFIGURACION);
     private final StringProperty textoEstado = new SimpleStringProperty("Configuración");
+    private final IntegerProperty hilosActivos = new SimpleIntegerProperty(0);
     private final BooleanProperty puedeIniciar = new SimpleBooleanProperty(true);
     private final BooleanProperty puedePausar = new SimpleBooleanProperty(false);
     private final BooleanProperty enPausa = new SimpleBooleanProperty(false);
     private final BooleanProperty puedeDetener = new SimpleBooleanProperty(false);
+    private final BooleanProperty tieneResumenDisponible = new SimpleBooleanProperty(false);
     private final BooleanProperty mostrarPanelConfiguracion = new SimpleBooleanProperty(true);
     private final BooleanProperty mostrarResumenFinal = new SimpleBooleanProperty(false);
     private final DoubleProperty factorVelocidad = new SimpleDoubleProperty(1.0);
@@ -80,9 +83,13 @@ public class SimuladorViewModel implements SimulacionListener {
     private final IntegerProperty ordenesDespacho = new SimpleIntegerProperty(0);
     private final IntegerProperty vehiculosAtendidos = new SimpleIntegerProperty(0);
     private final IntegerProperty totalVehiculos = new SimpleIntegerProperty(0);
+    private final DoubleProperty progresoOcupacionBahias = new SimpleDoubleProperty(0.0);
+    private final DoubleProperty progresoOcupacionMecanicos = new SimpleDoubleProperty(0.0);
+    private final DoubleProperty progresoOcupacionAlmacenistas = new SimpleDoubleProperty(0.0);
     private final StringProperty resumenMetricasVivo = new SimpleStringProperty("");
     private final StringProperty resumenFinalTexto = new SimpleStringProperty("");
 
+    private final ObservableList<String> estadoActoresVivo = FXCollections.observableArrayList();
     private final ObservableList<String> bitacoraEventos = FXCollections.observableArrayList();
 
     public SimuladorViewModel(TallerSimulador modelo) {
@@ -162,6 +169,7 @@ public class SimuladorViewModel implements SimulacionListener {
         bitacoraEventos.clear();
         mostrarPanelConfiguracion.set(false);
         mostrarResumenFinal.set(false);
+        tieneResumenDisponible.set(false);
         modelo.iniciar();
         return true;
     }
@@ -189,6 +197,13 @@ public class SimuladorViewModel implements SimulacionListener {
     public void cerrarPanelConfiguracion() {
         if (aplicarConfiguracion()) {
             mostrarPanelConfiguracion.set(false);
+        }
+    }
+
+    public void mostrarResumenEstadistico() {
+        if (tieneResumenDisponible.get()) {
+            mostrarPanelConfiguracion.set(false);
+            mostrarResumenFinal.set(true);
         }
     }
 
@@ -236,6 +251,7 @@ public class SimuladorViewModel implements SimulacionListener {
         uiExecutor.execute(() -> {
             estadisticasFinales.set(stats);
             resumenFinalTexto.set(formatearResumenFinal(stats, detenidaPorUsuario));
+            tieneResumenDisponible.set(true);
             mostrarResumenFinal.set(true);
         });
     }
@@ -245,6 +261,7 @@ public class SimuladorViewModel implements SimulacionListener {
         EstadoSimulacion est = snap.estadoSimulacion();
         estadoSimulacion.set(est);
         textoEstado.set(est.getEtiqueta());
+        hilosActivos.set(snap.hilosVirtualesActivos());
 
         boolean corriendoOPausada = (est == EstadoSimulacion.EN_EJECUCION || est == EstadoSimulacion.PAUSADA);
         puedeIniciar.set(!corriendoOPausada);
@@ -261,46 +278,66 @@ public class SimuladorViewModel implements SimulacionListener {
         EstadisticasTaller st = snap.estadisticas();
         vehiculosAtendidos.set(st.vehiculosAtendidos());
         totalVehiculos.set(st.totalVehiculosConfigurados());
+        progresoOcupacionBahias.set(Math.max(0.0, Math.min(1.0, st.porcentajeOcupacionBahias() / 100.0)));
+        progresoOcupacionMecanicos.set(Math.max(0.0, Math.min(1.0, st.porcentajeOcupacionMecanicos() / 100.0)));
+        progresoOcupacionAlmacenistas.set(Math.max(0.0, Math.min(1.0, st.porcentajeOcupacionAlmacenistas() / 100.0)));
         resumenMetricasVivo.set(formatearMetricasEnVivo(snap, st));
+        estadoActoresVivo.setAll(construirResumenActoresVivo(snap));
+    }
+
+    private List<String> construirResumenActoresVivo(SnapshotTaller snap) {
+        List<String> filas = new ArrayList<>();
+        for (SnapshotTaller.VistaMecanico m : snap.mecanicos()) {
+            String pieza = m.refaccionSolicitada() != null ? m.refaccionSolicitada().getNombreCorto() : "";
+            String tarea = switch (m.estado()) {
+                case DESCANSANDO -> "En guardia (esperando vehículo)";
+                case DIAGNOSTICANDO -> "Diagnosticando V#" + m.vehiculoActual()
+                        + " [" + pieza + "] en Bahía #" + (m.bahiaActual() + 1);
+                case SOLICITANDO_REFACCION -> "En ventanilla pidiendo " + pieza + " (V#" + m.vehiculoActual() + ")";
+                case ESPERANDO_REFACCION -> "Esperando entrega P#" + m.pedidoActual() + " [" + pieza + "]";
+                case REPARANDO -> "Instalando " + pieza + " a V#" + m.vehiculoActual()
+                        + " en Bahía #" + (m.bahiaActual() + 1);
+                case FINALIZADO -> "Turno cerrado";
+            };
+            filas.add(String.format("M#%d · %s", m.id(), tarea));
+        }
+        for (SnapshotTaller.VistaAlmacenista a : snap.almacenistas()) {
+            String pieza = a.refaccionActual() != null ? a.refaccionActual().getNombreCorto() : "";
+            String tarea = switch (a.estado()) {
+                case ESPERANDO_PEDIDO -> "Listo junto al mostrador (esperando pedido)";
+                case BUSCANDO_REFACCION -> "Estante [" + pieza + "] surtiendo P#" + a.pedidoActual();
+                case ENTREGANDO_REFACCION -> "Dejando R#" + a.pedidoActual()
+                        + " [" + pieza + "] -> M#" + a.mecanicoDestino();
+                case FINALIZADO -> "Turno cerrado";
+            };
+            filas.add(String.format("A#%d · %s", a.id(), tarea));
+        }
+        return filas;
     }
 
     private String formatearMetricasEnVivo(SnapshotTaller snap, EstadisticasTaller st) {
         return String.format(
-                "Atendidos: %d / %d  (Llegados: %d)\n"
-                        + "Semáforo Bahías: %d libres de %d | Fila: %d\n"
-                        + "Despacho Mecánicos: %d órdenes en espera\n"
-                        + "Monitor Mostrador: %d/%d pedidos | %d/%d entregas\n"
+                "Atendidos: %d / %d  (Llegados: %d) | Tiempo: %.1f s\n"
                         + "Espera prom. bahía: %.0f ms (máx: %d ms)\n"
-                        + "Espera prom. refacción: %.0f ms\n"
-                        + "Estancia prom. vehículo: %.0f ms\n"
-                        + "Uso Bahías: %.1f%% | Mecánicos: %.1f%% | Almacén: %.1f%%\n"
-                        + "Tiempo efectivo: %.1f s",
+                        + "Espera prom. refacción: %.0f ms | Estancia: %.0f ms\n"
+                        + "Pedidos producidos/entregados: %d / %d",
                 st.vehiculosAtendidos(),
                 st.totalVehiculosConfigurados(),
                 st.vehiculosLlegados(),
-                snap.permisosDisponiblesBahias(),
-                snap.capacidadBahias(),
-                snap.vehiculosEnFilaBahia(),
-                snap.ordenesEsperandoMecanico(),
-                snap.colaPedidosMostrador().size(),
-                snap.capacidadMostrador(),
-                snap.bandejaEntregasMostrador().size(),
-                snap.capacidadMostrador(),
+                st.duracionTotalMs() / 1000.0,
                 st.esperaPromedioBahiaMs(),
                 st.esperaMaximaBahiaMs(),
                 st.esperaPromedioRefaccionMs(),
                 st.tiempoPromedioEstanciaMs(),
-                st.porcentajeOcupacionBahias(),
-                st.porcentajeOcupacionMecanicos(),
-                st.porcentajeOcupacionAlmacenistas(),
-                st.duracionTotalMs() / 1000.0
+                st.pedidosGenerados(),
+                st.refaccionesEntregadas()
         );
     }
 
     private String formatearResumenFinal(EstadisticasTaller st, boolean detenida) {
         String encabezado = detenida
                 ? "SIMULACIÓN DETENIDA ORDENADAMENTE (0 hilos activos restantes)"
-                : "JORNADA COMPLETADA CON ÉXITO";
+                : "JORNADA COMPLETADA CON ÉXITO (0 hilos activos restantes)";
         return String.format(
                 "%s\n\n"
                         + "• Vehículos atendidos: %d de %d (llegaron %d)\n"
@@ -376,10 +413,12 @@ public class SimuladorViewModel implements SimulacionListener {
 
     public ReadOnlyObjectProperty<EstadoSimulacion> estadoSimulacionProperty() { return estadoSimulacion; }
     public ReadOnlyStringProperty textoEstadoProperty() { return textoEstado; }
+    public ReadOnlyIntegerProperty hilosActivosProperty() { return hilosActivos; }
     public ReadOnlyBooleanProperty puedeIniciarProperty() { return puedeIniciar; }
     public ReadOnlyBooleanProperty puedePausarProperty() { return puedePausar; }
     public ReadOnlyBooleanProperty enPausaProperty() { return enPausa; }
     public ReadOnlyBooleanProperty puedeDetenerProperty() { return puedeDetener; }
+    public ReadOnlyBooleanProperty tieneResumenDisponibleProperty() { return tieneResumenDisponible; }
     public BooleanProperty mostrarPanelConfiguracionProperty() { return mostrarPanelConfiguracion; }
     public ReadOnlyBooleanProperty mostrarResumenFinalProperty() { return mostrarResumenFinal; }
     public ReadOnlyDoubleProperty factorVelocidadProperty() { return factorVelocidad; }
@@ -392,7 +431,11 @@ public class SimuladorViewModel implements SimulacionListener {
     public ReadOnlyIntegerProperty ordenesDespachoProperty() { return ordenesDespacho; }
     public ReadOnlyIntegerProperty vehiculosAtendidosProperty() { return vehiculosAtendidos; }
     public ReadOnlyIntegerProperty totalVehiculosProperty() { return totalVehiculos; }
+    public ReadOnlyDoubleProperty progresoOcupacionBahiasProperty() { return progresoOcupacionBahias; }
+    public ReadOnlyDoubleProperty progresoOcupacionMecanicosProperty() { return progresoOcupacionMecanicos; }
+    public ReadOnlyDoubleProperty progresoOcupacionAlmacenistasProperty() { return progresoOcupacionAlmacenistas; }
     public ReadOnlyStringProperty resumenMetricasVivoProperty() { return resumenMetricasVivo; }
     public ReadOnlyStringProperty resumenFinalTextoProperty() { return resumenFinalTexto; }
+    public ObservableList<String> getEstadoActoresVivo() { return estadoActoresVivo; }
     public ObservableList<String> getBitacoraEventos() { return bitacoraEventos; }
 }

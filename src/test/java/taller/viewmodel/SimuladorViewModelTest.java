@@ -53,7 +53,13 @@ class SimuladorViewModelTest {
 
         assertEquals(EstadoSimulacion.FINALIZADA, vm.estadoSimulacionProperty().get());
         assertEquals(6, vm.vehiculosAtendidosProperty().get());
+        assertEquals(0, vm.hilosActivosProperty().get());
+        assertEquals(5, vm.getEstadoActoresVivo().size(), "Debe listar los 3 mecánicos y 2 almacenistas");
         assertTrue(vm.mostrarResumenFinalProperty().get());
+        vm.cerrarResumenFinal();
+        assertFalse(vm.mostrarResumenFinalProperty().get());
+        vm.mostrarResumenEstadistico();
+        assertTrue(vm.mostrarResumenFinalProperty().get(), "Debe permitir reabrir el resumen estadístico");
         assertTrue(vm.resumenFinalTextoProperty().get().contains("JORNADA COMPLETADA"));
         assertFalse(vm.getBitacoraEventos().isEmpty());
         assertTrue(vm.puedeIniciarProperty().get());

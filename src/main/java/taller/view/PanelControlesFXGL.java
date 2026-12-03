@@ -6,6 +6,7 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Separator;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
@@ -46,26 +47,34 @@ public class PanelControlesFXGL {
     }
 
     private HBox crearBarraSuperior() {
-        HBox barra = new HBox(10);
+        HBox barra = new HBox(8);
         barra.setLayoutX(16);
         barra.setLayoutY(12);
         barra.setPrefSize(1248, 52);
         barra.setAlignment(Pos.CENTER_LEFT);
-        barra.setPadding(new Insets(8, 16, 8, 16));
+        barra.setPadding(new Insets(8, 14, 8, 14));
         barra.setStyle("-fx-background-color: #1E293B; -fx-background-radius: 10; "
                 + "-fx-border-color: #334155; -fx-border-radius: 10;");
 
         Label lblTitulo = new Label("TALLER MECÁNICO CONCURRENTE");
         lblTitulo.setTextFill(Color.WHITE);
-        lblTitulo.setFont(Font.font("SansSerif", FontWeight.BOLD, 14));
+        lblTitulo.setFont(Font.font("SansSerif", FontWeight.BOLD, 13.5));
 
         Label badgeEstado = new Label();
         badgeEstado.textProperty().bind(viewModel.textoEstadoProperty());
         badgeEstado.setTextFill(Color.web("#38BDF8"));
-        badgeEstado.setFont(Font.font("SansSerif", FontWeight.BOLD, 12));
-        badgeEstado.setPadding(new Insets(4, 10, 4, 10));
+        badgeEstado.setFont(Font.font("SansSerif", FontWeight.BOLD, 11.5));
+        badgeEstado.setPadding(new Insets(4, 9, 4, 9));
         badgeEstado.setStyle("-fx-background-color: #0F172A; -fx-background-radius: 14; "
                 + "-fx-border-color: #38BDF8; -fx-border-radius: 14;");
+
+        Label badgeHilos = new Label();
+        badgeHilos.textProperty().bind(Bindings.format("Hilos vivos: %d", viewModel.hilosActivosProperty()));
+        badgeHilos.setTextFill(Color.web("#A7F3D0"));
+        badgeHilos.setFont(Font.font("Monospaced", FontWeight.BOLD, 11));
+        badgeHilos.setPadding(new Insets(4, 8, 4, 8));
+        badgeHilos.setStyle("-fx-background-color: #0F172A; -fx-background-radius: 14; "
+                + "-fx-border-color: #10B981; -fx-border-radius: 14;");
 
         Region espaciador = new Region();
         HBox.setHgrow(espaciador, Priority.ALWAYS);
@@ -73,6 +82,10 @@ public class PanelControlesFXGL {
         Button btnConfig = estilizarBoton("Parámetros", "#475569");
         btnConfig.disableProperty().bind(viewModel.puedeIniciarProperty().not());
         btnConfig.setOnAction(e -> viewModel.abrirPanelConfiguracion());
+
+        Button btnResumen = estilizarBoton("Estadísticas", "#0284C7");
+        btnResumen.disableProperty().bind(viewModel.tieneResumenDisponibleProperty().not());
+        btnResumen.setOnAction(e -> viewModel.mostrarResumenEstadistico());
 
         Button btnIniciar = estilizarBoton("▶ Iniciar", "#16A34A");
         btnIniciar.disableProperty().bind(viewModel.puedeIniciarProperty().not());
@@ -89,9 +102,9 @@ public class PanelControlesFXGL {
         btnDetener.disableProperty().bind(viewModel.puedeDetenerProperty().not());
         btnDetener.setOnAction(e -> viewModel.detenerSimulacion());
 
-        Label lblVel = new Label("Velocidad:");
+        Label lblVel = new Label("Vel:");
         lblVel.setTextFill(Color.web("#CBD5E1"));
-        lblVel.setFont(Font.font("SansSerif", FontWeight.SEMI_BOLD, 12));
+        lblVel.setFont(Font.font("SansSerif", FontWeight.SEMI_BOLD, 11.5));
 
         HBox grupoVelocidad = new HBox(4,
                 crearBotonVelocidad("0.5×", 0.5),
@@ -104,8 +117,10 @@ public class PanelControlesFXGL {
         barra.getChildren().addAll(
                 lblTitulo,
                 badgeEstado,
+                badgeHilos,
                 espaciador,
                 btnConfig,
+                btnResumen,
                 btnIniciar,
                 btnPausa,
                 btnDetener,
@@ -138,38 +153,91 @@ public class PanelControlesFXGL {
     }
 
     private VBox crearPanelLateralDerecho() {
-        VBox panel = new VBox(10);
+        VBox panel = new VBox(8);
         panel.setLayoutX(926);
         panel.setLayoutY(76);
         panel.setPrefSize(338, 668);
-        panel.setPadding(new Insets(12));
+        panel.setPadding(new Insets(10));
         panel.setStyle("-fx-background-color: #1E293B; -fx-background-radius: 10; "
                 + "-fx-border-color: #334155; -fx-border-radius: 10;");
 
-        Label lblMetricasTitulo = new Label("ESTADÍSTICAS EN TIEMPO REAL");
+        Label lblMetricasTitulo = new Label("MÉTRICAS Y OCUPACIÓN DE RECURSOS");
         lblMetricasTitulo.setTextFill(Color.web("#38BDF8"));
-        lblMetricasTitulo.setFont(Font.font("SansSerif", FontWeight.BOLD, 12));
+        lblMetricasTitulo.setFont(Font.font("SansSerif", FontWeight.BOLD, 11.5));
 
         Label lblMetricasCuerpo = new Label();
         lblMetricasCuerpo.textProperty().bind(viewModel.resumenMetricasVivoProperty());
         lblMetricasCuerpo.setTextFill(Color.web("#E2E8F0"));
-        lblMetricasCuerpo.setFont(Font.font("Monospaced", 11.2));
+        lblMetricasCuerpo.setFont(Font.font("Monospaced", 10.6));
         lblMetricasCuerpo.setWrapText(true);
-        lblMetricasCuerpo.setPadding(new Insets(8));
+        lblMetricasCuerpo.setPadding(new Insets(6, 8, 6, 8));
         lblMetricasCuerpo.setMaxWidth(Double.MAX_VALUE);
-        lblMetricasCuerpo.setStyle("-fx-background-color: #0F172A; -fx-background-radius: 8;");
+        lblMetricasCuerpo.setStyle("-fx-background-color: #0F172A; -fx-background-radius: 7;");
 
-        Label lblBitacoraTitulo = new Label("BITÁCORA DE EVENTOS CONCURRENTES");
+        VBox cajaBarras = new VBox(4,
+                crearFilaOcupacion("Bahías (Semaphore)", viewModel.progresoOcupacionBahiasProperty(), "#22C55E"),
+                crearFilaOcupacion("Mecánicos", viewModel.progresoOcupacionMecanicosProperty(), "#A855F7"),
+                crearFilaOcupacion("Almacenistas", viewModel.progresoOcupacionAlmacenistasProperty(), "#F59E0B")
+        );
+        cajaBarras.setPadding(new Insets(6, 8, 6, 8));
+        cajaBarras.setStyle("-fx-background-color: #0F172A; -fx-background-radius: 7;");
+
+        Label lblActoresTitulo = new Label("¿EN QUÉ TRABAJA CADA ACTOR?");
+        lblActoresTitulo.setTextFill(Color.web("#34D399"));
+        lblActoresTitulo.setFont(Font.font("SansSerif", FontWeight.BOLD, 11.5));
+
+        ListView<String> listaActores = new ListView<>(viewModel.getEstadoActoresVivo());
+        listaActores.setPrefHeight(165);
+        listaActores.setStyle("-fx-control-inner-background: #0F172A; -fx-background-color: #0F172A; "
+                + "-fx-font-family: 'Monospaced'; -fx-font-size: 10.2px;");
+
+        Label lblBitacoraTitulo = new Label("BITÁCORA DE SINCRONIZACIÓN");
         lblBitacoraTitulo.setTextFill(Color.web("#F59E0B"));
-        lblBitacoraTitulo.setFont(Font.font("SansSerif", FontWeight.BOLD, 12));
+        lblBitacoraTitulo.setFont(Font.font("SansSerif", FontWeight.BOLD, 11.5));
 
         ListView<String> listaEventos = new ListView<>(viewModel.getBitacoraEventos());
         listaEventos.setStyle("-fx-control-inner-background: #0F172A; -fx-background-color: #0F172A; "
-                + "-fx-font-family: 'Monospaced'; -fx-font-size: 10.5px;");
+                + "-fx-font-family: 'Monospaced'; -fx-font-size: 10px;");
         VBox.setVgrow(listaEventos, Priority.ALWAYS);
 
-        panel.getChildren().addAll(lblMetricasTitulo, lblMetricasCuerpo, lblBitacoraTitulo, listaEventos);
+        panel.getChildren().addAll(
+                lblMetricasTitulo,
+                lblMetricasCuerpo,
+                cajaBarras,
+                lblActoresTitulo,
+                listaActores,
+                lblBitacoraTitulo,
+                listaEventos
+        );
         return panel;
+    }
+
+    private HBox crearFilaOcupacion(
+            String nombre,
+            javafx.beans.property.ReadOnlyDoubleProperty propiedad,
+            String colorHex
+    ) {
+        Label lblNom = new Label(nombre);
+        lblNom.setTextFill(Color.web("#CBD5E1"));
+        lblNom.setFont(Font.font("SansSerif", 10.5));
+        lblNom.setPrefWidth(122);
+
+        ProgressBar barra = new ProgressBar(0.0);
+        barra.progressProperty().bind(propiedad);
+        barra.setPrefWidth(126);
+        barra.setPrefHeight(12);
+        barra.setStyle("-fx-accent: " + colorHex + "; -fx-control-inner-background: #1E293B;");
+
+        Label lblPct = new Label();
+        lblPct.textProperty().bind(Bindings.format("%.0f%%", propiedad.multiply(100.0)));
+        lblPct.setTextFill(Color.web("#F8FAFC"));
+        lblPct.setFont(Font.font("Monospaced", FontWeight.BOLD, 10.5));
+        lblPct.setPrefWidth(40);
+        lblPct.setAlignment(Pos.CENTER_RIGHT);
+
+        HBox fila = new HBox(6, lblNom, barra, lblPct);
+        fila.setAlignment(Pos.CENTER_LEFT);
+        return fila;
     }
 
     private StackPane crearOverlayConfiguracion() {
@@ -303,9 +371,9 @@ public class PanelControlesFXGL {
 
     private Button estilizarBoton(String texto, String colorHex) {
         Button btn = new Button(texto);
-        btn.setFont(Font.font("SansSerif", FontWeight.BOLD, 11.5));
+        btn.setFont(Font.font("SansSerif", FontWeight.BOLD, 11.2));
         btn.setStyle("-fx-background-color: " + colorHex + "; -fx-text-fill: white; "
-                + "-fx-background-radius: 7; -fx-padding: 6 12 6 12; -fx-cursor: hand;");
+                + "-fx-background-radius: 7; -fx-padding: 6 11 6 11; -fx-cursor: hand;");
         return btn;
     }
 }

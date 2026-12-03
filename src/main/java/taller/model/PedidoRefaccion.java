@@ -8,6 +8,6 @@ public record PedidoRefaccion(
         long creadoEnMs
 ) {
     public String etiquetaCorta() {
-        return "P#" + idPedido + " (V" + idVehiculo + ":" + tipo.name().substring(0, 3) + ")";
+        return "P#" + idPedido + " V" + idVehiculo + "\n" + tipo.getNombreCorto();
     }
 }

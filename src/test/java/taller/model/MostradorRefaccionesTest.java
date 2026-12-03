@@ -87,6 +87,9 @@ class MostradorRefaccionesTest {
         MostradorRefacciones.EstadoMostrador finalSt = mostrador.obtenerEstadoInmutable();
         assertEquals(totalEsperado, finalSt.totalPedidosGenerados());
         assertEquals(totalEsperado, finalSt.totalRefaccionesEntregadas());
+        assertEquals(0, finalSt.mecanicosEsperandoEspacio());
+        assertEquals(0, finalSt.almacenistasEsperandoPedido());
+        assertEquals(0, finalSt.mecanicosEsperandoEntrega());
         assertTrue(finalSt.pedidosPendientes().isEmpty());
         assertTrue(finalSt.entregasListas().isEmpty());
     }

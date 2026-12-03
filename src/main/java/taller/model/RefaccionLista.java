@@ -9,6 +9,6 @@ public record RefaccionLista(
         long entregadaEnMs
 ) {
     public String etiquetaCorta() {
-        return "R#" + idPedido + "->M" + idMecanico;
+        return "R#" + idPedido + "->M" + idMecanico + "\n" + tipo.getNombreCorto();
     }
 }

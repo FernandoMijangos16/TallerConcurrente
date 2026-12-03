@@ -8,11 +8,16 @@ import java.util.List;
 public record SnapshotTaller(
         EstadoSimulacion estadoSimulacion,
         double factorVelocidad,
+        int hilosVirtualesActivos,
         int capacidadBahias,
         int permisosDisponiblesBahias,
         int vehiculosEnFilaBahia,
         int ordenesEsperandoMecanico,
         int capacidadMostrador,
+        int mecanicosBloqueadosMostrador,
+        int almacenistasEsperandoPedido,
+        int almacenistasBloqueadosBandeja,
+        int mecanicosEsperandoEntrega,
         List<VistaBahia> bahias,
         List<VistaVehiculo> vehiculos,
         List<VistaMecanico> mecanicos,
@@ -27,7 +32,8 @@ public record SnapshotTaller(
             boolean ocupada,
             Integer idVehiculo,
             Integer idMecanico,
-            EstadoVehiculo estadoVehiculo
+            EstadoVehiculo estadoVehiculo,
+            TipoRefaccion fallaVehiculo
     ) {}
 
     public record VistaVehiculo(
@@ -43,6 +49,7 @@ public record SnapshotTaller(
             EstadoMecanico estado,
             int vehiculoActual,
             int bahiaActual,
+            int pedidoActual,
             TipoRefaccion refaccionSolicitada
     ) {}
 
@@ -50,6 +57,7 @@ public record SnapshotTaller(
             int id,
             EstadoAlmacenista estado,
             int pedidoActual,
+            int mecanicoDestino,
             TipoRefaccion refaccionActual
     ) {}
 }

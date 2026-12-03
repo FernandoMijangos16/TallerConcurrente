@@ -37,7 +37,7 @@ public class MecanicoActor implements Runnable {
     public void run() {
         try {
             while (reloj.isActivo()) {
-                simulador.actualizarEstadoMecanico(idMecanico, EstadoMecanico.DESCANSANDO, -1, -1, null);
+                simulador.actualizarEstadoMecanico(idMecanico, EstadoMecanico.DESCANSANDO, -1, -1, -1, null);
 
                 OrdenServicio orden = despacho.tomarSiguienteOrden(idMecanico);
                 if (orden == null) {
@@ -45,6 +45,7 @@ public class MecanicoActor implements Runnable {
                 }
 
                 long inicioTrabajoMs = reloj.tiempoEfectivoMs();
+                simulador.iniciarTrabajoMecanico(idMecanico, inicioTrabajoMs);
                 int idVehiculo = orden.getIdVehiculo();
                 int indiceBahia = orden.getIndiceBahia();
                 TipoRefaccion pieza = orden.getFallaDetectada();
@@ -55,23 +56,27 @@ public class MecanicoActor implements Runnable {
 
                     // Fase 1: Diagnóstico en bahía
                     simulador.actualizarEstadoMecanico(
-                            idMecanico, EstadoMecanico.DIAGNOSTICANDO, idVehiculo, indiceBahia, pieza);
+                            idMecanico, EstadoMecanico.DIAGNOSTICANDO, idVehiculo, indiceBahia, -1, pieza);
                     simulador.actualizarEstadoVehiculo(
                             idVehiculo, EstadoVehiculo.EN_DIAGNOSTICO, indiceBahia, idMecanico, pieza);
                     simulador.publicarEvento(
                             TipoEvento.BARBERO_DESPACHO,
                             "Mecánico #" + idMecanico,
-                            "Atiende Vehículo #" + idVehiculo + " en Bahía #" + (indiceBahia + 1)
+                            "Diagnostica Vehículo #" + idVehiculo + " (" + pieza.getNombreCorto()
+                                    + ") en Bahía #" + (indiceBahia + 1)
                     );
 
-                    long msDiagnostico = Math.max(40L, Math.round(tiempoServicioBaseMs * 0.42));
+                    long msDiagnostico = Math.max(40L, Math.round(tiempoServicioBaseMs * 0.38));
                     reloj.dormirEscalable(msDiagnostico);
 
-                    // Fase 2: Solicitud de refacción en el monitor Productor-Consumidor
+                    // Fase 2: Traslado a ventanilla del mostrador y depósito de pedido
                     simulador.actualizarEstadoMecanico(
-                            idMecanico, EstadoMecanico.SOLICITANDO_REFACCION, idVehiculo, indiceBahia, pieza);
+                            idMecanico, EstadoMecanico.SOLICITANDO_REFACCION, idVehiculo, indiceBahia, -1, pieza);
                     simulador.actualizarEstadoVehiculo(
                             idVehiculo, EstadoVehiculo.ESPERANDO_REFACCION, indiceBahia, idMecanico, pieza);
+
+                    long msTrasladoMostrador = Math.max(20L, Math.min(180L, Math.round(tiempoServicioBaseMs * 0.12)));
+                    reloj.dormirEscalable(msTrasladoMostrador);
 
                     long inicioEsperaPiezaMs = reloj.tiempoEfectivoMs();
                     PedidoRefaccion pedido = mostrador.depositarPedido(
@@ -82,40 +87,45 @@ public class MecanicoActor implements Runnable {
                             "Depositó pedido #" + pedido.idPedido() + " (" + pieza.getNombre() + ")"
                     );
 
-                    // Fase 3: Espera de refacción lista en el monitor
+                    // Fase 3: Espera pasiva en el monitor hasta que Almacenista entregue su pedido
                     simulador.actualizarEstadoMecanico(
-                            idMecanico, EstadoMecanico.ESPERANDO_REFACCION, idVehiculo, indiceBahia, pieza);
+                            idMecanico,
+                            EstadoMecanico.ESPERANDO_REFACCION,
+                            idVehiculo,
+                            indiceBahia,
+                            pedido.idPedido(),
+                            pieza
+                    );
                     mostrador.recogerRefaccion(pedido.idPedido());
                     long esperaRefaccionMs = Math.max(0L, reloj.tiempoEfectivoMs() - inicioEsperaPiezaMs);
                     simulador.registrarEsperaRefaccion(esperaRefaccionMs);
 
                     reloj.esperarPuntoSeguro();
 
-                    // Fase 4: Instalación y reparación final en bahía
+                    // Fase 4: Regreso a bahía, instalación de la pieza y cierre de orden
                     simulador.actualizarEstadoMecanico(
-                            idMecanico, EstadoMecanico.REPARANDO, idVehiculo, indiceBahia, pieza);
+                            idMecanico, EstadoMecanico.REPARANDO, idVehiculo, indiceBahia, pedido.idPedido(), pieza);
                     simulador.actualizarEstadoVehiculo(
                             idVehiculo, EstadoVehiculo.EN_REPARACION, indiceBahia, idMecanico, pieza);
 
-                    long msReparacion = Math.max(40L, Math.round(tiempoServicioBaseMs * 0.58));
+                    long msReparacion = Math.max(40L, Math.round(tiempoServicioBaseMs * 0.50));
                     reloj.dormirEscalable(msReparacion);
 
                     despacho.finalizarOrden(orden);
                     simulador.publicarEvento(
                             TipoEvento.SERVICIO_COMPLETADO,
                             "Mecánico #" + idMecanico,
-                            "Completó reparación de Vehículo #" + idVehiculo
+                            "Instaló " + pieza.getNombreCorto() + " y entregó Vehículo #" + idVehiculo
                     );
                 } finally {
-                    long trabajadoMs = Math.max(0L, reloj.tiempoEfectivoMs() - inicioTrabajoMs);
-                    simulador.registrarTrabajoMecanico(trabajadoMs);
+                    simulador.finalizarTrabajoMecanico(idMecanico, reloj.tiempoEfectivoMs());
                     zonaBahias.asignarMecanicoABahia(indiceBahia, null);
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            simulador.actualizarEstadoMecanico(idMecanico, EstadoMecanico.FINALIZADO, -1, -1, null);
+            simulador.actualizarEstadoMecanico(idMecanico, EstadoMecanico.FINALIZADO, -1, -1, -1, null);
         }
     }
 }

@@ -3,7 +3,7 @@ package taller.model;
 /**
  * Actor concurrente: Almacenista de refacciones.
  * Se ejecuta en su propio hilo virtual. Consume pedidos de MostradorRefacciones,
- * busca y prepara la pieza en bodega, y coloca la entrega en la bandeja acotada del monitor.
+ * acude al estante correspondiente en bodega y coloca la entrega en la bandeja acotada del monitor.
  */
 public class AlmacenistaActor implements Runnable {
 
@@ -31,7 +31,7 @@ public class AlmacenistaActor implements Runnable {
     public void run() {
         try {
             while (reloj.isActivo()) {
-                simulador.actualizarEstadoAlmacenista(idAlmacenista, EstadoAlmacenista.ESPERANDO_PEDIDO, -1, null);
+                simulador.actualizarEstadoAlmacenista(idAlmacenista, EstadoAlmacenista.ESPERANDO_PEDIDO, -1, -1, null);
 
                 PedidoRefaccion pedido = mostrador.tomarSiguientePedido();
                 if (pedido == null) {
@@ -39,45 +39,52 @@ public class AlmacenistaActor implements Runnable {
                 }
 
                 long inicioPreparacionMs = reloj.tiempoEfectivoMs();
+                simulador.iniciarTrabajoAlmacenista(idAlmacenista, inicioPreparacionMs);
                 try {
                     reloj.esperarPuntoSeguro();
                     simulador.actualizarEstadoAlmacenista(
                             idAlmacenista,
                             EstadoAlmacenista.BUSCANDO_REFACCION,
                             pedido.idPedido(),
+                            pedido.idMecanico(),
                             pedido.tipo()
                     );
                     simulador.publicarEvento(
                             TipoEvento.MONITOR_MOSTRADOR,
                             "Almacenista #" + idAlmacenista,
-                            "Surtirá pedido #" + pedido.idPedido() + " (" + pedido.tipo().getNombre() + ")"
+                            "Acude al estante de " + pedido.tipo().getNombreCorto()
+                                    + " para pedido #" + pedido.idPedido()
                     );
 
-                    reloj.dormirEscalable(tiempoPreparacionBaseMs);
+                    long msBusqueda = Math.max(25L, Math.round(tiempoPreparacionBaseMs * 0.78));
+                    reloj.dormirEscalable(msBusqueda);
 
+                    reloj.esperarPuntoSeguro();
                     simulador.actualizarEstadoAlmacenista(
                             idAlmacenista,
                             EstadoAlmacenista.ENTREGANDO_REFACCION,
                             pedido.idPedido(),
+                            pedido.idMecanico(),
                             pedido.tipo()
                     );
-                    mostrador.colocarRefaccionLista(pedido, idAlmacenista, reloj.tiempoEfectivoMs());
-                    reloj.dormirEscalable(60L);
+                    long msEntrega = Math.max(20L, Math.min(200L, Math.round(tiempoPreparacionBaseMs * 0.22)));
+                    reloj.dormirEscalable(msEntrega);
 
+                    mostrador.colocarRefaccionLista(pedido, idAlmacenista, reloj.tiempoEfectivoMs());
                     simulador.publicarEvento(
                             TipoEvento.MONITOR_MOSTRADOR,
                             "Almacenista #" + idAlmacenista,
-                            "Entregó pieza de pedido #" + pedido.idPedido() + " para Mecánico #" + pedido.idMecanico()
+                            "Entregó " + pedido.tipo().getNombreCorto() + " (R#" + pedido.idPedido()
+                                    + ") -> Mecánico #" + pedido.idMecanico()
                     );
                 } finally {
-                    long ocupadoMs = Math.max(0L, reloj.tiempoEfectivoMs() - inicioPreparacionMs);
-                    simulador.registrarTrabajoAlmacenista(ocupadoMs);
+                    simulador.finalizarTrabajoAlmacenista(idAlmacenista, reloj.tiempoEfectivoMs());
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            simulador.actualizarEstadoAlmacenista(idAlmacenista, EstadoAlmacenista.FINALIZADO, -1, null);
+            simulador.actualizarEstadoAlmacenista(idAlmacenista, EstadoAlmacenista.FINALIZADO, -1, -1, null);
         }
     }
 }
