@@ -28,7 +28,11 @@ stateDiagram-v2
     EN_DIAGNOSTICO --> ESPERANDO_REFACCION : Pedido en mostrador
     ESPERANDO_REFACCION --> EN_REPARACION : Pieza recibida
     EN_REPARACION --> ATENDIDO : Semaphore.release() en finally
+    ESPERANDO_BAHIA --> CANCELADO : Detener (interrupt)
+    ESPERANDO_MECANICO --> CANCELADO : Detener (orden cancelada)
+    EN_REPARACION --> CANCELADO : Detener (release() en finally)
     ATENDIDO --> [*]
+    CANCELADO --> [*]
 ```
 
 ```mermaid
@@ -69,12 +73,13 @@ stateDiagram-v2
 
 ## 3. Mapa de sincronización y fragmentos clave de código
 
-| Clase (`taller.model`) | Mecanismo | Primitiva utilizada | Justificación de diseño |
-| :--- | :--- | :--- | :--- |
-| `ZonaBahias` | Semáforo contador justo | `new Semaphore(capacidad, true)` | Modela de forma exacta `N` recursos físicos intercambiables (bahías hidráulicas) garantizando orden FIFO. |
-| `MostradorRefacciones` | Monitor explícito | `ReentrantLock(true)` + 4 `Condition` | Permite separar condiciones independientes (`pedidosNoLleno`, `pedidosNoVacio`, `entregasNoLleno`, `entregaDisponible`) sobre estado encapsulado. |
-| `DespachoTaller` / `OrdenServicio` | Monitor intrínseco | `synchronized`, `wait()`, `notifyAll()` | Encapsula la cola de atención del Barbero Dormilón y la espera pasiva de cada vehículo por su orden individual. |
-| `RelojSimulacion` | Monitor intrínseco | `synchronized`, `wait(ms)`, `notifyAll()` | Detiene a todos los actores en puntos seguros al pausar y reescala los tiempos en vivo sin usar `Thread.suspend()`. |
+| Clase (`taller.model`) | Mecanismo | Primitiva utilizada | Actores involucrados | Justificación de diseño |
+| :--- | :--- | :--- | :--- | :--- |
+| `ZonaBahias` | Semáforo contador justo | `new Semaphore(capacidad, true)` | Vehículos (adquieren y liberan); mecánicos solo registran en qué bahía trabajan | Modela de forma exacta `N` recursos físicos intercambiables (bahías hidráulicas) garantizando orden FIFO. |
+| `MostradorRefacciones` | Monitor explícito | `ReentrantLock(true)` + 4 `Condition` | Mecánicos (producen pedidos, consumen su pieza) y almacenistas (consumen pedidos, producen piezas) | Permite separar condiciones independientes (`pedidosNoLleno`, `pedidosNoVacio`, `entregasNoLleno`, `entregaDisponible`) sobre estado encapsulado. |
+| `DespachoTaller` | Monitor intrínseco | `synchronized`, `wait()`, `notifyAll()` | Vehículos (registran orden y despiertan) y mecánicos (duermen hasta que hay orden) | Encapsula la cola de atención del Barbero Dormilón. |
+| `OrdenServicio` | Monitor intrínseco | `synchronized`, `wait()`, `notifyAll()` | Un vehículo (espera) y el mecánico asignado (concluye la orden) | Espera pasiva de cada vehículo hasta que termina su reparación, sin espera activa. |
+| `RelojSimulacion` | Monitor intrínseco | `synchronized`, `wait(ms)`, `notifyAll()` | Todos los actores y el coordinador de llegadas | Detiene a todos los actores en puntos seguros al pausar y reescala los tiempos en vivo sin usar `Thread.suspend()`. |
 
 ### 3.1 Fragmento de Semáforo con liberación garantizada en `finally` (`VehiculoActor` + `ZonaBahias`)
 ```java
@@ -128,6 +133,47 @@ public synchronized OrdenServicio tomarSiguienteOrden(int idMecanico) throws Int
     OrdenServicio orden = colaAtencion.removeFirst();
     orden.asignarMecanico(idMecanico);
     return orden;
+}
+```
+
+### 3.4 Fragmento de Monitor intrínseco por orden (`OrdenServicio`)
+El vehículo duerme en su propia orden hasta que el mecánico la concluye; al detener la simulación, `cancelar()` lo despierta para que libere su bahía.
+```java
+public synchronized void esperarConclusion() throws InterruptedException {
+    while (!completada && !cancelada) {
+        wait();
+    }
+    if (cancelada && !completada) {
+        throw new InterruptedException("Orden de servicio cancelada para vehículo #" + idVehiculo);
+    }
+}
+
+public synchronized void marcarCompletada() {
+    this.completada = true;
+    notifyAll();
+}
+```
+
+### 3.5 Fragmento de Monitor de pausa segura (`RelojSimulacion`)
+Los actores no usan `Thread.sleep()` ni `Thread.suspend()`: en cada punto seguro esperan mientras la simulación está en pausa, y `reanudar()` / `detener()` los despiertan con `notifyAll()`.
+```java
+public void esperarPuntoSeguro() throws InterruptedException {
+    synchronized (this) {
+        while (pausado && activo) {
+            wait();
+        }
+        if (!activo || Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Simulación detenida");
+        }
+    }
+}
+
+public synchronized void reanudar() {
+    if (pausado) {
+        acumuladoPausaNano += (System.nanoTime() - inicioPausaActualNano);
+        pausado = false;
+        notifyAll();
+    }
 }
 ```
 
@@ -255,22 +301,23 @@ sequenceDiagram
 
 ## 6. Evidencias y análisis experimental de configuraciones
 
-Se ejecutaron tres configuraciones contrastantes a factor de escala constante (`8×`) para evaluar el comportamiento bajo distintos cuellos de botella:
+Se ejecutaron los tres perfiles predefinidos del panel de configuración a velocidad `4×` (la máxima disponible en la interfaz). Cada configuración se corrió **3 veces** sobre el modelo (`TallerSimulador`, sin interfaz gráfica) y la tabla muestra el promedio; la variación entre corridas fue menor a ±4 ms en las esperas y a ±0.5 % en las ocupaciones. Los tiempos son milisegundos reales a `4×`, descontando pausas. En todas las corridas los hilos vivos al terminar fueron `0`.
 
 | Métrica medida | Config. 1: **Balanceado** (`3 bahías, 3 mec, 2 alm, cap=3, 12 veh`) | Config. 2: **Cuello en Bahías** (`2 bahías, 4 mec, 3 alm, cap=4, 16 veh`) | Config. 3: **Cuello en Mostrador** (`4 bahías, 4 mec, 1 alm, cap=2, 16 veh`) |
 | :--- | :---: | :---: | :---: |
 | **Vehículos atendidos** | `12 / 12` | `16 / 16` | `16 / 16` |
-| **Espera prom. por bahía** | `47.2 ms` (máx `107 ms`) | **`612.7 ms`** (máx `1233 ms`) | `487.1 ms` (máx `1250 ms`) |
-| **Espera prom. por refacción** | `111.3 ms` | `92.7 ms` | **`490.5 ms`** |
-| **Estancia prom. total** | `343.8 ms` | `922.1 ms` | `1138.3 ms` |
-| **Ocupación de bahías (`Semaphore`)** | `84.4 %` | **`96.9 %`** | `87.0 %` |
-| **Ocupación de mecánicos** | `79.8 %` | `45.9 %` | `84.9 %` |
-| **Ocupación de almacenistas** | `50.6 %` | `20.5 %` | **`94.4 %`** |
+| **Espera prom. por bahía** | `75.0 ms` (máx `179 ms`) | **`1127.5 ms`** (máx `2274 ms`) | `968.4 ms` (máx `2500 ms`) |
+| **Espera prom. por refacción** | `215.5 ms` | `176.9 ms` | **`995.5 ms`** |
+| **Estancia prom. total** | `656.5 ms` | `1715.0 ms` | `2264.9 ms` |
+| **Ocupación de bahías (`Semaphore`)** | `84.2 %` | **`96.7 %`** | `87.0 %` |
+| **Ocupación de mecánicos** | `80.5 %` | `46.3 %` | `85.4 %` |
+| **Ocupación de almacenistas** | `49.9 %` | `20.6 %` | **`94.8 %`** |
+| **Duración de la jornada** | `≈ 2.6 s` | `≈ 4.6 s` | `≈ 5.8 s` |
 
 ### Análisis de resultados
-- **Configuración 1 (Balanceada):** la tasa de servicio de bahías y almacén absorbe el flujo de llegadas con esperas mínimas (`47.2 ms` en fila de bahía) y alta utilización productiva (`84.4 %` en bahías y `79.8 %` en mecánicos).
-- **Configuración 2 (Cuello en Bahías — `Semaphore`):** al reducir los permisos del `Semaphore` a `2` teniendo `4` mecánicos, las bahías operan prácticamente al límite (`96.9 %`), la fila exterior eleva la espera casi **13 veces** (`612.7 ms`) y al menos `2` mecánicos permanecen siempre durmiendo en `DespachoTaller` (`45.9 %` de uso), comprobando que la capacidad física de bahías limita el paralelismo efectivo.
-- **Configuración 3 (Cuello en Mostrador/Almacén — `Monitor`):** con `4` bahías y `4` mecánicos pero solo `1` almacenista y buffer de `2`, el almacenista se satura al **`94.4 %`**, cuadruplicando la espera de refacciones (`490.5 ms`). Al tardar más cada reparación, los vehículos retienen más tiempo su permiso de bahía y propagan contrapresión (*backpressure*) hacia la fila de entrada.
+- **Configuración 1 (Balanceada):** la tasa de servicio de bahías y almacén absorbe el flujo de llegadas con esperas mínimas (`75.0 ms` en fila de bahía) y alta utilización productiva (`84.2 %` en bahías y `80.5 %` en mecánicos).
+- **Configuración 2 (Cuello en Bahías — `Semaphore`):** al reducir los permisos del `Semaphore` a `2` teniendo `4` mecánicos, las bahías operan prácticamente al límite (`96.7 %`), la fila exterior eleva la espera unas **15 veces** (`1127.5 ms`) y al menos `2` mecánicos permanecen siempre durmiendo en `DespachoTaller` (`46.3 %` de uso), comprobando que la capacidad física de bahías limita el paralelismo efectivo.
+- **Configuración 3 (Cuello en Mostrador/Almacén — `Monitor`):** con `4` bahías y `4` mecánicos pero solo `1` almacenista y buffer de `2`, el almacenista se satura al **`94.8 %`** y la espera de refacciones se multiplica por más de **4** (`995.5 ms`). Al tardar más cada reparación, los vehículos retienen más tiempo su permiso de bahía y propagan contrapresión (*backpressure*) hacia la fila de entrada (`968.4 ms` de espera por bahía aun teniendo 4).
 
 > **Espacio para capturas de pantalla en la entrega final:**
 > 1. Ejecutar `./gradlew run`, seleccionar el perfil **Cuello en Bahías**, iniciar y tomar captura mostrando la fila de vehículos y las 2 bahías ocupadas.
